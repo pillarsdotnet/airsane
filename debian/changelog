@@ -1,3 +1,19 @@
+airsane (0.4.16-2) unstable; urgency=medium
+
+  * Stop the service with SIGKILL and a five-second timeout. airsaned
+    installs a SIGTERM handler and still does not exit: on acermagic one
+    restart hung for the full 90-second stop timeout and was SIGKILLed, and
+    the next died with status=11/SEGV on a libusb thread. Both leave a
+    core-dumped or timed-out unit in "systemctl --failed". Safe here because
+    the daemon holds no state worth flushing, and a signal named in
+    KillSignal is recorded by systemd as a clean stop; SIGHUP still reaches
+    it for ExecReload.
+  * Verify at build time that the two settings land in [Service] - in
+    [Install] they would be ignored silently, and the symptom is the hang
+    returning much later.
+
+ -- Robert August Vincent II <pillarsdotnet@gmail.com>  Sun, 29 Nov 2026 16:40:00 -0500
+
 airsane (0.4.16-1) unstable; urgency=medium
 
   * Independent packaging of AirSane, an eSCL/AirScan server exposing SANE
