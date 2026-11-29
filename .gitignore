@@ -1,3 +1,12 @@
+# Build output. Nothing generated belongs in this repository: debian/rules
+# writes the manual page, the staging tree and debhelper's own bookkeeping
+# here, and a build run before "git add debian" will offer all of it.
+#
+# THE LAST TWO PATTERNS ARE NOT SPECULATIVE. The first commit shipped
+# debian/airsane.debhelper.log and debian/airsane.postrm.debhelper - the
+# postrm fragment dh_installsystemd generates - because the patterns above
+# them matched neither, and a packaged artefact in the source is a file that
+# goes stale silently and then contradicts the build.
 debian/airsaned.8
 debian/help.out
 obj-*/
@@ -6,3 +15,5 @@ debian/.debhelper/
 debian/files
 debian/*.substvars
 debian/debhelper-build-stamp
+debian/*.debhelper
+debian/*.debhelper.log
