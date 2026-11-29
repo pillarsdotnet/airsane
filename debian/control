@@ -1,0 +1,49 @@
+Source: airsane
+Section: graphics
+Priority: optional
+Maintainer: Robert August Vincent II <pillarsdotnet@gmail.com>
+Build-Depends:
+ cmake,
+ debhelper-compat (= 13),
+ libavahi-client-dev,
+ libjpeg-dev,
+ libpng-dev,
+ libsane-dev,
+ libusb-1.0-0-dev,
+ pkgconf,
+Standards-Version: 4.7.0
+Homepage: https://github.com/SimulPiscator/AirSane
+Rules-Requires-Root: no
+Vcs-Git: ssh://forgejo@forgejo.bobbalisa.org:65432/pillarsdotnet/airsane.git
+Vcs-Browser: https://forgejo.bobbalisa.org/pillarsdotnet/airsane
+
+Package: airsane
+# Architecture: any, unlike the binary repacks in this estate. This is built
+# from source, so there is no per-target upstream artefact to pick between and
+# nothing stopping it building wherever SANE does.
+Architecture: any
+# ${shlibs:Depends} IS correct here, and differs from ruff and zellij in this
+# estate on purpose: those repack a statically linked musl binary and have no
+# library dependencies to declare, while this links sane, jpeg, png,
+# avahi-client and usb-1.0 dynamically. dh_shlibdeps is left enabled, so the
+# field is populated rather than empty - an EMPTY Depends field crashes
+# apt-xapian-index's relations plugin (Debian #1155492, Launchpad #2177236).
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+# NOT merely a convenience. The shipped unit runs as User=saned Group=saned,
+# and that account is created by sane-utils' postinst - without it the service
+# fails to start with a user-lookup error. The unit also calls
+# /usr/bin/scanimage in an ExecStartPre, which the same package provides.
+ sane-utils,
+Description: eSCL/AirScan server for SANE scanners
+ AirSane publishes the scanners SANE can see as eSCL (AirScan) devices over
+ the network, announced by mDNS, and serves a small web interface for test
+ scans. It is the bridge for clients that speak eSCL but not SANE: Windows has
+ no SANE client at all, so a scanner attached to a Linux host is otherwise
+ unreachable from it without a third-party SANE port.
+ .
+ Access is controlled by IP address in /etc/airsane/access.conf, which ships
+ permitting every address local to any interface. There is no authentication
+ mechanism of any kind - no passwords, no tokens - so that file is the only
+ control over who may scan, and it should be narrowed on an untrusted network.

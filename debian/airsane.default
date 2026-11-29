@@ -1,0 +1,31 @@
+# /etc/default/airsane - options for airsaned, read by its systemd unit.
+#
+# This replaces the file upstream installs. The ONE substantive difference is
+# RESET_OPTION, which upstream's own default file sets to true while its README
+# documents the default as false. True lets any client that can reach the web
+# interface reset the scan server, and since AirSane has no authentication of
+# any kind, "any client" means every address access.conf permits.
+#
+# INTERFACE takes an interface NAME, not an address - there is no
+# listen-address option. On a host whose interface carries more than one
+# address, the service answers on all of them, and access.conf is the only
+# place to narrow who may use it.
+INTERFACE=*
+LISTEN_PORT=8090
+ACCESS_LOG=
+HOTPLUG=true
+RELOAD_DELAY=1
+MDNS_ANNOUNCE=true
+ANNOUNCE_SECURE=false
+ANNOUNCE_BASE_URL=
+UNIX_SOCKET=
+WEB_INTERFACE=true
+RESET_OPTION=false
+DISCLOSE_VERSION=true
+LOCAL_SCANNERS_ONLY=false
+RANDOM_PATHS=false
+COMPATIBLE_PATH=true
+OPTIONS_FILE=/etc/airsane/options.conf
+ACCESS_FILE=/etc/airsane/access.conf
+IGNORE_LIST=/etc/airsane/ignore.conf
+

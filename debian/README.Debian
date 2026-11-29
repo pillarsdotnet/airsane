@@ -1,0 +1,54 @@
+airsane for Debian
+==================
+
+Why this package exists
+-----------------------
+
+Windows has no SANE client, so a scanner attached to a Linux host cannot be
+reached from a Windows machine through `saned`. Worse, `saned` will not export
+an eSCL or airscan device at all: it enumerates with `local_only`, so a client
+sees an empty device list even when the connection and TSIG handshake succeed.
+AirSane closes that gap by republishing whatever SANE can see as eSCL.
+
+There is no authentication
+--------------------------
+
+None. No passwords, no tokens, no `WWW-Authenticate`; the only credential
+handling in the source is a URL parser that *rejects* URLs carrying
+credentials. `/etc/airsane/access.conf` controls access by IP address and is
+the only control there is. It ships with `allow local on *`, meaning every
+address local to any interface. An empty file allows from anywhere.
+
+The web interface on the same port is unauthenticated too, and lets a visitor
+browse scanners and run preview scans.
+
+It cannot bind a single address
+-------------------------------
+
+`airsaned` offers `--interface` (an interface NAME), `--listen-port` and
+`--unix-socket`. There is no listen-address option. On a host whose interface
+carries several addresses it answers on all of them, so restricting it to one
+address needs a packet filter or `access.conf`, not configuration.
+
+Concurrent scans are refused, not queued
+----------------------------------------
+
+Two clients can both create a job - the server's only mutex protects the job
+map, not the device. Each job then opens its own SANE session, and the second
+`sane_open` is expected to return `SANE_STATUS_DEVICE_BUSY`, which aborts that
+job with reason `PWG_RESOURCES_ARE_NOT_READY`; over HTTP the loser sees 503.
+So the second user must retry rather than wait. Nothing in the server
+serialises access, so this depends on the backend reporting the device busy.
+Upstream has no test suite - its CI compiles and nothing more - so this
+behaviour is not covered upstream.
+
+Differences from upstream's install
+-----------------------------------
+
+See the header of `debian/rules`. In short: the configuration files are
+installed explicitly, because upstream's `install(CODE)` blocks test the build
+host's `/etc/airsane` and would otherwise omit them; the unit moves out of
+`/lib`; its self-referential `Alias=` is dropped; and `RESET_OPTION` ships
+false.
+
+ -- Robert August Vincent II <pillarsdotnet@gmail.com>  Sun, 29 Nov 2026 10:30:00 -0500

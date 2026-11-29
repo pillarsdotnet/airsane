@@ -1,0 +1,127 @@
+#!/usr/bin/make -f
+#
+# A SOURCE build, unlike the binary repacks elsewhere in this estate: upstream
+# publishes no release binaries, only tags.
+#
+# THREE UPSTREAM DEVIATIONS ARE CORRECTED HERE rather than carried as patches,
+# because each is a staging-time fixup and none needs the source changed:
+#
+#   1. The configuration files. Upstream installs them with install(CODE)
+#      blocks guarded by "if(NOT EXISTS /etc/airsane/access.conf)" - a test
+#      against the BUILD HOST's filesystem, not the staging directory. On a
+#      builder that already runs AirSane the files are silently left out of
+#      the package. They are installed explicitly below instead, so the
+#      package's contents do not depend on the builder's state.
+#
+#   2. The unit's destination. Upstream names the absolute
+#      /lib/systemd/system, which on a merged-/usr system is a symlink into
+#      /usr/lib and which policy does not want shipped. It is moved.
+#
+#   3. "Alias=airsaned.service" in the unit's [Install] section, which is the
+#      unit's own name. systemd treats a self-alias as a no-op, and an alias
+#      that differs from a unit only in name is what made an unrelated service
+#      in this estate report "changed" on every ansible run. Dropped.
+#
+# NOTHING IS DOWNLOADED AT BUILD TIME. See debian/orig-source.sh.
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
+
+BUILDDIR = obj-$(DEB_HOST_GNU_TYPE)
+STAGE    = debian/airsane
+
+# Optional compiler cache, expressed the way cmake supports it. Empty when
+# sccache is not installed, so this is not a build dependency.
+SCCACHE := $(shell command -v sccache 2>/dev/null)
+ifneq ($(SCCACHE),)
+LAUNCHER_ARGS = -DCMAKE_C_COMPILER_LAUNCHER=$(SCCACHE) \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=$(SCCACHE)
+endif
+
+%:
+	dh $@ --buildsystem=cmake
+
+override_dh_auto_configure:
+	# CMAKE_BUILD_TYPE=None: let dpkg-buildflags supply the flags, rather
+	# than cmake appending its own -O3 and overriding the hardening flags
+	# the distribution asks for.
+	#
+	# CC= CXX= IS LOAD-BEARING. This estate exports a compiler cache by
+	# putting it IN those variables:
+	#
+	#   CC=/usr/bin/sccache /usr/bin/gcc
+	#
+	# dh_auto_configure forwards that verbatim as -DCMAKE_C_COMPILER, and
+	# cmake does not accept a compiler with an argument - it fails at the
+	# project() call with "CMake Error at CMakeLists.txt:3". Measured on
+	# bobse16 2026-11-29: every cmake package build fails this way until
+	# the variables are cleared. Clearing them lets cmake find cc and c++
+	# itself, so the build does not depend on the builder's shell.
+	#
+	# The cache is then reinstated the way cmake actually supports it, with
+	# a launcher - and only if it is installed, so the build works either
+	# way. A launcher does not change the output, only the time taken.
+	CC= CXX= dh_auto_configure -- -DCMAKE_BUILD_TYPE=None $(LAUNCHER_ARGS)
+
+override_dh_auto_test:
+	# A build that produced an unrunnable binary should fail here, not on
+	# the target host.
+	#
+	# THE EXIT STATUS CANNOT BE THE ASSERTION. "airsaned --help" prints its
+	# option table to stdout and then exits 255 - measured 2026-11-29 - so
+	# a bare invocation fails the build while the binary is perfectly fine.
+	# That is exactly how the first version of this test broke. Assert on
+	# the OUTPUT instead.
+	$(BUILDDIR)/airsaned --help > debian/help.out 2>&1 || true
+	test -s debian/help.out \
+	    || { echo "airsaned --help produced nothing" >&2; exit 1; }
+	# The option the deployment depends on exists...
+	grep -q -- "--interface=" debian/help.out \
+	    || { echo "airsaned has no --interface option" >&2; exit 1; }
+	# ...and the one it depends on NOT existing still does not. AirSane
+	# cannot bind a single address, only an interface by name, which is why
+	# acermagic serves eSCL on both of its addresses and access.conf is the
+	# only control. If upstream ever adds --listen-address, that decision
+	# should be revisited rather than silently inherited.
+	if grep -q -- "--listen-address" debian/help.out; then \
+	    echo "upstream now has --listen-address: revisit the deployment" >&2; \
+	    exit 1; \
+	fi
+	rm -f debian/help.out
+	# A manual page, generated from the shipped binary so it cannot drift from
+	# the installed version. Upstream ships none. help2man cannot be used: see
+	# the comment in debian/make-manpage.sh.
+	./debian/make-manpage.sh $(BUILDDIR)/airsaned \
+	    "$(DEB_VERSION_UPSTREAM)" debian/airsaned.8
+
+override_dh_auto_install:
+	dh_auto_install
+	# (1) Configuration, installed from the source tree unconditionally.
+	install -d $(STAGE)/etc/airsane
+	install -m 0644 etc/access.conf    $(STAGE)/etc/airsane/access.conf
+	install -m 0644 etc/ignore.conf    $(STAGE)/etc/airsane/ignore.conf
+	install -m 0644 etc/options.conf   $(STAGE)/etc/airsane/options.conf
+	install -m 0644 etc/Gnome-scanner.png $(STAGE)/etc/airsane/Gnome-scanner.png
+	# Our /etc/default/airsane, replacing upstream's: RESET_OPTION=false.
+	install -d $(STAGE)/etc/default
+	install -m 0644 debian/airsane.default $(STAGE)/etc/default/airsane
+	# (2) Move the unit out of /lib.
+	if [ -f $(STAGE)/lib/systemd/system/airsaned.service ]; then \
+	    install -d $(STAGE)/usr/lib/systemd/system; \
+	    mv $(STAGE)/lib/systemd/system/airsaned.service \
+	       $(STAGE)/usr/lib/systemd/system/airsaned.service; \
+	    rmdir -p --ignore-fail-on-non-empty $(STAGE)/lib/systemd/system; \
+	fi
+	# (3) Drop the self-alias.
+	sed -i '/^Alias=airsaned\.service[[:space:]]*$$/d' \
+	    $(STAGE)/usr/lib/systemd/system/airsaned.service
+	# The generated manual page.
+	install -D -m 0644 debian/airsaned.8 \
+	    $(STAGE)/usr/share/man/man8/airsaned.8
+
+override_dh_installsystemd:
+	# Not enabled or started on install. The service binds a port and
+	# announces a scanner over mDNS; on a host that has no scanner, or
+	# whose access.conf has not been narrowed yet, that should be a
+	# deliberate act. roles/printing enables it where it is wanted.
+	dh_installsystemd --name=airsaned --no-enable --no-start

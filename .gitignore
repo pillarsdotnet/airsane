@@ -1,0 +1,8 @@
+debian/airsaned.8
+debian/help.out
+obj-*/
+debian/airsane/
+debian/.debhelper/
+debian/files
+debian/*.substvars
+debian/debhelper-build-stamp

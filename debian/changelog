@@ -1,0 +1,16 @@
+airsane (0.4.16-1) unstable; urgency=medium
+
+  * Independent packaging of AirSane, an eSCL/AirScan server exposing SANE
+    scanners to clients that speak eSCL but not SANE - which is every Windows
+    machine, since Windows has no SANE client.
+  * Install the configuration files explicitly rather than through upstream's
+    install(CODE) blocks, which test the BUILD HOST's /etc/airsane and so
+    decide the package's contents from the builder's state.
+  * Install the systemd unit under /usr/lib rather than the absolute
+    /lib/systemd/system upstream names.
+  * Drop the unit's self-referential "Alias=airsaned.service".
+  * Ship RESET_OPTION=false. Upstream's own default file sets it true, which
+    lets any client that can reach the web interface reset the server, and
+    upstream's README documents the default as false.
+
+ -- Robert August Vincent II <pillarsdotnet@gmail.com>  Sun, 29 Nov 2026 10:30:00 -0500
