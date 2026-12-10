@@ -19,7 +19,12 @@
 # Bump:    pre-commit autoupdate
 repos:
   - repo: https://github.com/adrienverge/yamllint
-    rev: v1.38.0
+    # Pinned by COMMIT, not by the tag v1.38.0, which is what that tag
+    # pointed at on 2026-12-10. pre-commit clones this rev and runs its
+    # code, in CI as well as locally, and a tag can be moved by whoever
+    # controls the upstream repository. Bump by resolving the new tag:
+    #   git ls-remote https://github.com/adrienverge/yamllint 'refs/tags/<tag>^{}'
+    rev: cba56bcde1fdd01c1deb3f945e69764c291a6530
     hooks:
       - id: yamllint
         files: ^\.forgejo/.*\.ya?ml$
