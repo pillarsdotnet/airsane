@@ -28,3 +28,17 @@ repos:
     hooks:
       - id: yamllint
         files: ^\.forgejo/.*\.ya?ml$
+
+  - repo: local
+    hooks:
+      - id: shellcheck
+        name: shellcheck
+        # --severity=warning, because info and style findings drift between
+        # shellcheck versions while warnings and errors do not. CI installs
+        # the same pinned 0.11.0 from this instance's mirror (see lint.yml).
+        entry: shellcheck --severity=warning
+        language: system
+        types: [shell]
+        # Scoped to this repository's own scripts: the rest of the tree is
+        # upstream, and linting it would report other people's shell.
+        files: ^(\.forgejo|debian)/
