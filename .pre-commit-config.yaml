@@ -42,3 +42,20 @@ repos:
         # Scoped to this repository's own scripts: the rest of the tree is
         # upstream, and linting it would report other people's shell.
         files: ^(\.forgejo|debian)/
+
+  - repo: https://github.com/rbubley/mirrors-prettier
+    # Pinned by COMMIT, not by the tag v3.10.1, which is what that tag
+    # pointed at on 2026-12-10. pre-commit clones this rev and runs its
+    # code, in CI as well as locally, and a tag can be moved by whoever
+    # controls the upstream repository. Bump by resolving the new tag:
+    #   git ls-remote https://github.com/rbubley/mirrors-prettier 'refs/tags/<tag>^{}'
+    rev: c035d5c3fc2ce295b961030061d09de67d9203dc
+    hooks:
+      - id: prettier
+        types_or: [markdown, yaml]
+        # Scoped exactly as yamllint is scoped here, and for a stronger
+        # reason: yamllint only reports on upstream's files, prettier would
+        # REWRITE them. The rest of this tree is upstream's, and reformatting
+        # it would put this repository's house style into other people's
+        # files and into every diff against them afterwards.
+        files: ^\.forgejo/
