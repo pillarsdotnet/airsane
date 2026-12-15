@@ -52,3 +52,36 @@ host's `/etc/airsane` and would otherwise omit them; the unit moves out of
 false.
 
  -- Robert August Vincent II <pillarsdotnet@gmail.com>  Sun, 29 Nov 2026 10:30:00 -0500
+
+HPLIP will make it hang on stop, and leak
+-----------------------------------------
+
+If `libsane-hpaio` is installed, `airsaned` will not stop on `SIGTERM`: it
+hangs until the stop timeout and then dies with `status=11/SEGV` in
+`std::thread::join`. It will also leak one file descriptor on every reload, a
+connection to `/run/cups/cups.sock` that is opened during device discovery and
+never closed. Neither is this package's bug and neither can be fixed here.
+
+HPLIP bug 1315858 has the mechanism: `libcups` is not `dlopen`/`dlclose` safe
+and segfaults in `__nptl_deallocate_tsd` when the calling thread is joined.
+`sane_get_devices` loads the backend, so a daemon that enumerates devices from
+a thread and then joins it hits this every time. It is marked WON'T FIX.
+
+  https://bugs.launchpad.net/hplip/+bug/1315858
+
+Measured on one host, 2026-12-15, with all 77 of its SANE backends enabled:
+with `hpaio` disabled `SIGTERM` ended the daemon in two seconds and the
+descriptor count was flat across three reloads; with it enabled, both faults
+returned. `libsane-hpaio` is the only SANE backend on that host linking
+`libcups`.
+
+Up to version 0.4.16-3 this package worked around the hang with
+`KillSignal=SIGKILL`. That is gone, because it made `systemd` record every
+single stop as `failed (Result: signal)` and because the daemon shuts down
+correctly without HPLIP in the way. `TimeoutStopSec=20s` remains, so if you do
+have an HP all-in-one the symptom is a twenty-second stop and a failed unit
+rather than a ninety-second one.
+
+To keep HPLIP for printing and lose only the scanner backend, comment `hpaio`
+out of `/etc/sane.d/dll.d/hplip` - NOT `/etc/sane.d/dll.conf`, which does not
+mention it.
