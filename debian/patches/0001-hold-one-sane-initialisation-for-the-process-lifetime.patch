@@ -33,7 +33,7 @@ Description: Hold one SANE initialisation for the process lifetime
  every iteration of the loop, so a scanner plugged in after startup is still
  found.
 Author: Robert August Vincent II <pillarsdotnet@gmail.com>
-Forwarded: not-yet
+Forwarded: https://github.com/SimulPiscator/AirSane/issues/154
 Last-Update: 2026-12-15
 ---
 diff --git a/server/server.cpp b/server/server.cpp
