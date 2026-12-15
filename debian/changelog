@@ -1,3 +1,23 @@
+airsane (0.4.16-3) unstable; urgency=medium
+
+  * Hold one SANE initialisation for the process lifetime, which stops the
+    descriptor leak on reload. The sanecpp::init was declared INSIDE the
+    do/while loop in Server::run, so every reload ran sane_exit() and then
+    sane_init() again, and each cycle leaked an eventfd and a timerfd per
+    USB-capable backend - one libusb context each, never released. Measured
+    on acermagic with all 77 of its backends enabled: 120 descriptors at
+    rest and +75 on every reload, 37 pairs plus one. With --debug=true the
+    journal shows sane_exit() running and the descriptors surviving it, so
+    the underlying fault is in sane-backends; this avoids the cycle rather
+    than fixing every backend, and is the smaller change.
+  * Note what that costs: dll.conf is read at sane_init, so a change to the
+    enabled backend list now needs a restart rather than a reload. Hotplug
+    is unaffected - sane_get_devices still runs on every iteration.
+  * This is the first patch this packaging carries, so debian/patches and
+    its series file arrive with it.
+
+ -- Robert August Vincent II <pillarsdotnet@gmail.com>  Tue, 15 Dec 2026 10:45:00 -0500
+
 airsane (0.4.16-2) unstable; urgency=medium
 
   * Stop the service with SIGKILL and a five-second timeout. airsaned

@@ -1,0 +1,64 @@
+Description: Hold one SANE initialisation for the process lifetime
+ AirSane declared its sanecpp::init inside the do/while loop in Server::run,
+ so a reload destroyed the last reference, called sane_exit(), and then
+ called sane_init() again. Each of those cycles leaked two file descriptors
+ per USB-capable SANE backend - an eventfd and a timerfd, which is what one
+ libusb context holds - and nothing ever released them.
+ .
+ Measured on one host with all 77 of its backends enabled: 120 descriptors at
+ rest, then +75 on every single reload (37 eventfd/timerfd pairs plus one),
+ and with only escl and airscan enabled the same process leaked one per
+ reload. With --debug=true the journal shows the cycle plainly:
+ .
+   sane_init(nullptr, nullptr)
+   sane_exit()
+   sane_init(nullptr, nullptr)
+ .
+ So sane_exit() does run and the descriptors survive it. The underlying fault
+ is therefore in sane-backends rather than here - a backend whose own
+ sane_exit does not release its libusb context leaves it behind when the dll
+ backend dlcloses the library, and the next sane_init loads a fresh copy with
+ fresh static state which allocates another. Holding one initialisation for
+ the process avoids the cycle entirely, and is a smaller change than fixing
+ every backend.
+ .
+ TWO CONSEQUENCES, both acceptable:
+ .
+ dll.conf is read at sane_init, so a change to the enabled backend list now
+ needs a restart rather than a reload. Anything that edits that file should
+ restart the service.
+ .
+ Hotplug still works. The reload exists to pick up hotplug events, and
+ sanecpp::enumerate_devices - which calls sane_get_devices - still runs on
+ every iteration of the loop, so a scanner plugged in after startup is still
+ found.
+Author: Robert August Vincent II <pillarsdotnet@gmail.com>
+Forwarded: not-yet
+Last-Update: 2026-12-15
+---
+diff --git a/server/server.cpp b/server/server.cpp
+index bc68a5a..eb30309 100644
+--- a/server/server.cpp
++++ b/server/server.cpp
+@@ -318,6 +318,12 @@ Server::run()
+   if (mNetworkhotplug)
+     pNetworkNotifier = std::make_shared<NetworkNotifier>(*this, mReloadDelay);
+ 
++  // ONE SANE INITIALISATION FOR THE LIFETIME OF THE SERVER. This used to be
++  // declared inside the loop below, so that sane_exit() and sane_init() ran
++  // on every reload; see the comment this replaces. Each cycle leaked two
++  // file descriptors per USB-capable backend, which the loop never released.
++  sanecpp::init saneinit;
++
+   bool ok = false, done = false;
+   do {
+     if (unixSocket().empty()) {
+@@ -341,8 +347,6 @@ Server::run()
+     if (mRandompaths)
+       pathPrefix += Uuid::Random().toString() + "/";
+ 
+-    sanecpp::init saneinit; // init/deinit after every iteration of the do/while loop
+-
+     auto scanners = sanecpp::enumerate_devices(mLocalonly);
+     int scannerCount = 0;
+     for (const auto& s : scanners) {
