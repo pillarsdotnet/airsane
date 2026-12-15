@@ -22,25 +22,36 @@
 #      that differs from a unit only in name is what made an unrelated service
 #      in this estate report "changed" on every ansible run. Dropped.
 #
-#   4. The way the service is stopped. AIRSANED DOES NOT SHUT DOWN CLEANLY.
-#      It installs a SIGTERM handler (server/main.cpp) and still fails to
-#      exit: measured on acermagic 2026-11-29, one "systemctl restart" hung
-#      for the full 90-second stop timeout and was SIGKILLed, and the next
-#      died with "code=dumped, status=11/SEGV" on a thread inside
-#      libusb-1.0 - the same teardown race, landing either way. The cost is
-#      not just the wait: a core-dumped unit stays in "systemctl --failed",
-#      where this estate looks for real faults, and it drops a core file
-#      every restart.
+#   4. How long the service may take to stop. IT SHUTS DOWN CLEANLY NOW, and
+#      the history is worth keeping because the first diagnosis was wrong.
 #
-#      So the unit is told to stop it with SIGKILL and to allow five
-#      seconds. THIS IS SAFE HERE AND WOULD NOT BE FOR MOST DAEMONS:
-#      airsaned holds no state worth flushing - scan jobs are transient and
-#      a client that loses one retries - and a signal named in KillSignal is
-#      how systemd expects the service to die, so a stop is recorded as
-#      success instead of a crash. SIGHUP still reaches it for ExecReload,
-#      which is the path that has to be graceful.
+#      Measured on acermagic 2026-11-29: one "systemctl restart" hung for
+#      the full 90-second stop timeout and was SIGKILLed, and the next died
+#      with "code=dumped, status=11/SEGV" on a thread inside libusb-1.0.
+#      That was read as a teardown race in airsaned, and the unit was told
+#      to stop it with SIGKILL and allow five seconds - which worked, and
+#      hid the cause for a fortnight.
 #
-#      Revisit if upstream fixes the shutdown path.
+#      The cause was HP's SANE backend. Measured on the same host
+#      2026-12-15: with libsane-hpaio disabled, SIGTERM alone ends airsaned
+#      in TWO SECONDS; with it enabled, the hang and the SEGV come back.
+#      HPLIP bug 1315858 says why - libcups is not dlopen/dlclose safe and
+#      segfaults in __nptl_deallocate_tsd when the calling thread is joined
+#      - and libhpmud, which hpaio loads, is a libusb user, which is why the
+#      backtrace pointed at libusb and not at CUPS.
+#
+#      So NO SIGNAL IS NAMED. SIGTERM is systemd's default and is now
+#      enough, and naming SIGKILL cost more than the hang it bought: a
+#      KillSignal stop is recorded as "failed (Result: signal)" on every
+#      single stop, which is noise in exactly the place this estate looks
+#      for real faults.
+#
+#      TimeoutStopSec survives, raised from 5s to 20s, and its job has
+#      changed: it no longer bounds a known-broken teardown, it caps how
+#      long a REGRESSION may hang before systemd escalates to SIGKILL by
+#      itself. Ten times the measured two seconds. If HPLIP ever comes back
+#      to a host that scans, the symptom is a 20-second stop and a failed
+#      unit rather than a 90-second one, and that is the right signal.
 #
 # NOTHING IS DOWNLOADED AT BUILD TIME. See debian/orig-source.sh.
 
@@ -135,18 +146,21 @@ override_dh_auto_install:
 	# (3) Drop the self-alias.
 	sed -i '/^Alias=airsaned\.service[[:space:]]*$$/d' \
 	    $(STAGE)/usr/lib/systemd/system/airsaned.service
-	# (4) Bound the broken shutdown. Appended to [Service], which is the
-	#     section ExecStart is in, so the insertion point is that line.
-	sed -i '/^ExecReload=/i KillSignal=SIGKILL\nTimeoutStopSec=5s' \
+	# (4) Cap how long a stop may take. Inserted before ExecReload, which
+	#     is in [Service] - the same section ExecStart is in.
+	sed -i '/^ExecReload=/i TimeoutStopSec=20s' \
 	    $(STAGE)/usr/lib/systemd/system/airsaned.service
-	# Prove it landed in [Service] and not in [Install]: a KillSignal in
-	# the wrong section is silently ignored, and the symptom is the
-	# 90-second hang coming back months later.
-	grep -q '^KillSignal=SIGKILL$$' \
-	    $(STAGE)/usr/lib/systemd/system/airsaned.service
+	# Prove it landed in [Service] and not in [Install]: a TimeoutStopSec
+	# in the wrong section is silently ignored, and the symptom is a hang
+	# coming back months later.
 	sed -n '/^\[Service\]/,/^\[/p' \
 	    $(STAGE)/usr/lib/systemd/system/airsaned.service | \
-	    grep -q '^TimeoutStopSec=5s$$'
+	    grep -q '^TimeoutStopSec=20s$$'
+	# And prove no signal is named. Up to 0.4.16-3 this unit carried
+	# KillSignal=SIGKILL, which made systemd record every stop as failed;
+	# this check is what stops it coming back by habit.
+	! grep -q '^KillSignal=' \
+	    $(STAGE)/usr/lib/systemd/system/airsaned.service
 	# The generated manual page.
 	install -D -m 0644 debian/airsaned.8 \
 	    $(STAGE)/usr/share/man/man8/airsaned.8

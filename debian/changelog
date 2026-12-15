@@ -1,3 +1,27 @@
+airsane (0.4.16-4) unstable; urgency=medium
+
+  * Stop naming a kill signal. KillSignal=SIGKILL was added in 0.4.16-2 to
+    bound a teardown that hung for 90 seconds and then SEGVed, and the
+    diagnosis behind it was wrong: the fault was not in airsaned. Measured
+    on acermagic 2026-12-15, with HP's SANE backend disabled, SIGTERM alone
+    ends the daemon in two seconds. HPLIP bug 1315858 explains it - libcups
+    is not dlopen/dlclose safe and segfaults in __nptl_deallocate_tsd when
+    the calling thread is joined - and libhpmud is a libusb user, which is
+    why the original backtrace pointed at libusb rather than at CUPS.
+  * Naming the signal cost more than the hang it bought: systemd records a
+    KillSignal stop as "failed (Result: signal)" EVERY TIME, so the unit sat
+    permanently in "systemctl --failed", which is where this estate looks
+    for real faults.
+  * Keep TimeoutStopSec, raised 5s to 20s, with a different job: it no
+    longer bounds a known-broken teardown but caps how long a regression may
+    hang before systemd escalates to SIGKILL on its own. Ten times the
+    measured two seconds.
+  * Verify at build time that no KillSignal is present, as well as that
+    TimeoutStopSec lands in [Service]. The old check proved the workaround
+    was there; this one proves it has not come back.
+
+ -- Robert August Vincent II <pillarsdotnet@gmail.com>  Tue, 15 Dec 2026 14:05:00 -0500
+
 airsane (0.4.16-3) unstable; urgency=medium
 
   * Hold one SANE initialisation for the process lifetime, which stops the
