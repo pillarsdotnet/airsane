@@ -81,11 +81,22 @@ what made the bug cost anything. At `systemd`'s default soft limit of 1024, the
 default setting exhausts a 77-backend host in roughly 40 reloads; with the
 option on it does not exhaust.
 
-There is a **second, much smaller leak** of about 1.5 descriptors a reload in
-the announce and web-interface path, and it only becomes visible once the large
-one is gone - with the option off, the two rows above are identical to the
-tenth of a descriptor. That one is not issue 788 and nothing here addresses
-it.
+The small residual in the right-hand column is **not AirSane's**, and it is not
+the announce path either, which is what an earlier reading of these numbers
+claimed. Isolating one option at a time gives the same +1.6 a reload with
+`--mdns-announce`, `--web-interface` and `--network-hotplug` each enabled
+alone, and with all three disabled, so none of them causes it.
+
+The descriptors say what they are. Over 40 reloads, `/dev/ttyS0` went from 3
+to 39 and `gphoto2.conf` from 1 to 13: four obsolete camera backends -
+`dc210`, `dc240`, `dc25` and `gphoto2` - open serial ports while enumerating
+and do not close them. With exactly those four removed from `dll.conf`, 20
+reloads move 130 descriptors to 130, with no `ttyS` descriptor held at all.
+
+That is a `sane-backends` bug in those backends, AirSane cannot close it, and
+it does not affect a host that does not enable them - which is why the host
+with the scanner measures no residual at all. Another reason to keep
+`dll.conf` to the backends a host needs.
 
 **It is off by default and should stay off where a backend needs
 `sane_exit()` between scans.** AirSane issue 149 is that case: a Canon
