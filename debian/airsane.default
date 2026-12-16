@@ -29,3 +29,11 @@ OPTIONS_FILE=/etc/airsane/options.conf
 ACCESS_FILE=/etc/airsane/access.conf
 IGNORE_LIST=/etc/airsane/ignore.conf
 
+# Keep SANE initialised for the process lifetime instead of cycling it on
+# every reload. FALSE IS UPSTREAM'S DEFAULT AND IS KEPT HERE, so the package
+# behaves as upstream does out of the box; the Ansible role turns it on,
+# because the alternative measured 29.6 leaked descriptors a reload against a
+# 1024 soft limit. Do not turn it on where a backend needs sane_exit() between
+# scans - AirSane issue 149, a Canon DR-2010C that bands and discolours every
+# scan after the first - and see README.Debian for the measurements.
+PERSISTENT_SANE_INIT=false

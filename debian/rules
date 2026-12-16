@@ -155,7 +155,25 @@ override_dh_auto_install:
 	# (3) Drop the self-alias.
 	sed -i '/^Alias=airsaned\.service[[:space:]]*$$/d' \
 	    $(STAGE)/usr/lib/systemd/system/airsaned.service
-	# (4) Cap how long a stop may take. Inserted before ExecReload, which
+	# (4) Pass the option this tree adds, so the unit can actually reach it.
+	#     Upstream's unit expands one environment variable per option from
+	#     /etc/default/airsane and --persistent-sane-init is not upstream's
+	#     yet, so without this the option exists in the binary and nothing
+	#     can turn it on - which is exactly the state that regressed a host
+	#     on 2026-12-16: up to 0.4.16-4 the fix was a patch and therefore
+	#     unconditional, and making it opt-in silently returned that host to
+	#     leaking 29.6 descriptors a reload under its 1024 soft limit.
+	#
+	#     AN ABSENT VARIABLE IS SAFE. systemd expands it to the empty string
+	#     and the parser compares against "true", so empty and anything else
+	#     mean false - verified by running the binary with an empty and a
+	#     garbage value, both of which start and serve. That matters because
+	#     the package can be installed before Ansible writes the variable.
+	sed -i 's|^\(ExecStart=/usr/bin/airsaned .*\)$$|\1 --persistent-sane-init=$${PERSISTENT_SANE_INIT}|' \
+	    $(STAGE)/usr/lib/systemd/system/airsaned.service
+	grep -q -- '--persistent-sane-init=$${PERSISTENT_SANE_INIT}' \
+	    $(STAGE)/usr/lib/systemd/system/airsaned.service
+	# (5) Cap how long a stop may take. Inserted before ExecReload, which
 	#     is in [Service] - the same section ExecStart is in.
 	sed -i '/^ExecReload=/i TimeoutStopSec=20s' \
 	    $(STAGE)/usr/lib/systemd/system/airsaned.service
