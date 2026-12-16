@@ -1,2 +1,3 @@
 3c4974aad9d55a9fb62546edb1fd7c83c9ceb57a94179d37a983692eadbcbc6b  airsane_0.4.16+git20261216134942.63a309e.orig.tar.gz
-upstream-commit: 63a309e
+upstream-repo: https://github.com/pillarsdotnet/AirSane-fork.git
+upstream-commit: 63a309ec3d5246fcf65cafbcf914c9ff43f11e25

@@ -18,22 +18,50 @@
 # snapshot IS newer than 0.4.16, and the upstream version has to say so or an
 # 0.4.17 release will not outrank it.
 #
-# NOTHING HERE VERIFIES WHAT IT DOWNLOADS, and that is unchanged. Upstream
-# publishes neither a sums file nor a signature, so debian/upstream/checksums
-# records what was packaged rather than attesting to it - a weaker guarantee
-# than the binary repacks in this estate have, said plainly rather than
-# dressed up. A git ref is at least self-describing: the commit id names the
-# tree it came from, which a tarball URL does not.
+# NOTHING HERE VERIFIES UPSTREAM'S OWN IDENTITY, and that is unchanged.
+# Upstream publishes neither a sums file nor a signature, so
+# debian/upstream/checksums records what was packaged rather than attesting to
+# it - a weaker guarantee than the binary repacks in this estate have, said
+# plainly rather than dressed up.
+#
+# THE PIN IS WHAT CARRIES THE WEIGHT. This script used to default to the
+# "master" BRANCH, so two runs a week apart produced different source and the
+# only record of which was a 7-character abbreviation. It now reads a full
+# 40-character SHA from .forgejo/upstream.conf, refuses anything shorter, and
+# asserts that HEAD is that commit after checkout. A git commit id covers its
+# whole tree and history, so a repository cannot quietly serve different
+# content under it.
 set -eu
 
-ref="${1:-master}"
-repo="${AIRSANE_UPSTREAM:-https://github.com/SimulPiscator/AirSane.git}"
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=/dev/null
+. "$repo_root/.forgejo/upstream.conf"
+
+: "${UPSTREAM_REPO:?missing from .forgejo/upstream.conf}"
+: "${UPSTREAM_COMMIT:?missing from .forgejo/upstream.conf}"
+
+# An abbreviation would be ambiguous and a branch name would not be pinned.
+case "$UPSTREAM_COMMIT" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) echo "UPSTREAM_COMMIT must be a full 40-character SHA, got: $UPSTREAM_COMMIT" >&2
+       exit 1 ;;
+esac
+
+repo="$UPSTREAM_REPO"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
-echo "fetching $repo at $ref" >&2
+echo "fetching $repo at $UPSTREAM_COMMIT" >&2
 git clone --quiet "$repo" "$workdir/AirSane"
-git -C "$workdir/AirSane" checkout --quiet "$ref"
+git -C "$workdir/AirSane" checkout --quiet "$UPSTREAM_COMMIT"
+
+# THE CHECK THAT MAKES THE PIN MEAN SOMETHING.
+got="$(git -C "$workdir/AirSane" rev-parse HEAD)"
+if [ "$got" != "$UPSTREAM_COMMIT" ]; then
+    echo "FATAL: asked for $UPSTREAM_COMMIT but got $got" >&2
+    exit 1
+fi
+echo "  verified HEAD is $got" >&2
 
 sha="$(git -C "$workdir/AirSane" rev-parse --short=7 HEAD)"
 # The COMMITTER date, not the author date, and in UTC: a rebased or
@@ -41,11 +69,10 @@ sha="$(git -C "$workdir/AirSane" rev-parse --short=7 HEAD)"
 # otherwise claim the same stamp.
 stamp="$(TZ=UTC git -C "$workdir/AirSane" show -s \
     --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD)"
-# The last release tag that is an ancestor, so the version stays ordered
-# against upstream's own numbering rather than guessing the next one.
-base="$(git -C "$workdir/AirSane" describe --tags --abbrev=0 --match 'v[0-9]*' \
-    HEAD 2>/dev/null | sed 's/^v//')"
-base="${base:-0}"
+# The release tag the snapshot descends from. Taken from upstream.conf rather
+# than from "git describe", because a fork may not carry upstream's tags and a
+# silent fallback to 0 would renumber the package downwards.
+base="${UPSTREAM_BASE:?missing from .forgejo/upstream.conf}"
 version="${base}+git${stamp}.${sha}"
 
 echo "upstream version: $version" >&2
@@ -63,8 +90,8 @@ tar --sort=name --owner=root:0 --group=root:0 \
 printf '%s  %s\n' \
     "$(sha256sum "../airsane_${version}.orig.tar.gz" | cut -d' ' -f1)" \
     "airsane_${version}.orig.tar.gz" > debian/upstream/checksums
-printf 'upstream-commit: %s\n' \
-    "$(cd "$workdir" 2>/dev/null; echo "$sha")" >> debian/upstream/checksums
+printf 'upstream-repo: %s\n' "$UPSTREAM_REPO" >> debian/upstream/checksums
+printf 'upstream-commit: %s\n' "$UPSTREAM_COMMIT" >> debian/upstream/checksums
 cat debian/upstream/checksums
 
 echo "wrote ../airsane_${version}.orig.tar.gz" >&2
