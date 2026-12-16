@@ -17,3 +17,10 @@ debian/*.substvars
 debian/debhelper-build-stamp
 debian/*.debhelper
 debian/*.debhelper.log
+
+# A hand-run cmake usually gets "build"; upstream's own .gitignore carries this
+# pattern and the vendored tree is built that way during development. Kept here
+# rather than taken from upstream, because this file is packaging
+# infrastructure: upstream's is written for a Qt source tree and ignores none
+# of what debian/rules generates above.
+build/

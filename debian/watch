@@ -1,8 +1,11 @@
 version=4
-# Notification only. Upstream publishes neither a checksums file nor a
-# signature beside its release tarballs, so uscan cannot verify what it
-# fetches - use "uscan --report" to learn there is a new version, then
-# debian/orig-source.sh to fetch it and record the sum.
+# NOTIFICATION ONLY, AND NOW ONLY HALF THE STORY. Upstream publishes neither a
+# checksums file nor a signature beside its release tarballs, so uscan cannot
+# verify what it fetches - and since 2026-12-16 this package is built from a
+# git ref rather than a release tarball, so uscan's tarball is not what gets
+# packaged either. Use "uscan --report" to learn that a new release exists,
+# then decide whether to move the vendored tree onto that tag with
+# debian/orig-source.sh v<version>; the default ref is master.
 opts="filenamemangle=s%.*/v?(\d[\d.]*)\.tar\.gz%airsane-$1.tar.gz%" \
   https://github.com/SimulPiscator/AirSane/tags \
   (?:.*?/)?v?(\d[\d.]+)\.tar\.gz debian uupdate

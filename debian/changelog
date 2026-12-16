@@ -1,3 +1,48 @@
+airsane (0.4.16+git20261216134942.63a309e-1) unstable; urgency=medium
+
+  * Build from upstream git rather than from a release tarball and a patch.
+    The tree was pinned to upstream's 0.4.16 tag and carried its one change
+    as debian/patches/0001-hold-one-sane-initialisation-for-the-process-
+    lifetime.patch. That made the built package a Debian construction rather
+    than the change proposed upstream, which is the wrong shape for testing a
+    pull request - and the patch no longer applied to master, which has since
+    moved the code it touched inside a "limit saneinit scope" block.
+  * The tree is now upstream master (ac02199) with the proposed change on
+    top, so what is built is what was submitted. debian/patches is gone.
+  * The proposed change is no longer a hoist. Upstream declined that in issue
+    154: the narrow scope is deliberate and issue 149 needs it, because some
+    backends - canon_dr among them - carry state across a SANE session and
+    produce banded, discoloured scans unless sane_exit() runs between them.
+    It is now an opt-in --persistent-sane-init, default false, so the default
+    path is byte-identical to upstream's.
+  * MEASURED as a controlled 2x2 on 92 backends, 10 reloads a case, because
+    the first pass conflated two different leaks and reported a residual that
+    does not survive isolation:
+
+                            mdns+web off     mdns+web on
+      --persistent-sane-init=false   +17.2/reload    +17.2/reload
+      --persistent-sane-init=true     +0.1/reload     +1.6/reload
+
+    and on the host that has a scanner, 77 backends, announce off: +22.2 a
+    reload off, +0 on. So the option does close the sane_init()/sane_exit()
+    leak. It does not FIX sane-backends issue 788 - sane_exit() still strands
+    an eventfd and a timerfd per USB-capable backend - it stops calling
+    sane_exit() in a loop, which is what makes that bug cost anything. Issue
+    788 is still open, whatever upstream's reply on issue 154 says: the
+    GitLab API reports state "opened" and closed_at null.
+  * A SECOND, SMALLER LEAK is in the announce and web-interface path, about
+    1.5 descriptors a reload, and it is only visible once the large one is
+    gone - with the option off the two rows above are identical to the tenth
+    of a descriptor. It is not issue 788 and is not addressed here.
+  * The upstream version now folds in the git stamp, which
+    .forgejo/registry-upload previously and correctly refused to do: with the
+    tree pinned to a tag, "0.4.16+git..." claimed a snapshot newer than
+    0.4.16 and would have been a lie. It is no longer pinned and the snapshot
+    IS newer, so the version has to say so or an 0.4.17 release will not
+    outrank it. Ordering checked with dpkg --compare-versions.
+
+ -- Robert August Vincent II (Bob) <pillarsdotnet@gmail.com>  Wed, 16 Dec 2026 08:55:29 -0500
+
 airsane (0.4.16-4) unstable; urgency=medium
 
   * Stop naming a kill signal. KillSignal=SIGKILL was added in 0.4.16-2 to

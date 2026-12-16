@@ -118,6 +118,7 @@ Server::Server(int argc, char** argv)
   , mNetworkhotplug(true)
   , mRandompaths(false)
   , mCompatiblepath(false)
+  , mPersistentSaneInit(false)
   , mReloadDelay(1)
   , mJobtimeout(0)
   , mPurgeinterval(0)
@@ -127,7 +128,7 @@ Server::Server(int argc, char** argv)
   std::string port, interface, unixsocket, accesslog, hotplug, networkhotplug,
      announce, webinterface, resetoption, discloseversion, localonly, optionsfile,
      ignorelist, accessfile, randompaths, compatiblepath, debug, announcesecure,
-     reloaddelay, jobtimeout, purgeinterval, announcebaseurl;
+     reloaddelay, jobtimeout, purgeinterval, announcebaseurl, persistentsaneinit;
   struct
   {
     const std::string name, def, info;
@@ -149,6 +150,11 @@ Server::Server(int argc, char** argv)
     { "random-paths", "false", "prepend a random uuid to scanner paths", randompaths },
     { "compatible-path", "true", "use /eSCL as path for first scanner", compatiblepath },
     { "local-scanners-only", "false", "ignore SANE network scanners", localonly },
+    { "persistent-sane-init", "false",
+      "keep SANE initialized for the process lifetime rather than per reload"
+      " (avoids a file descriptor leak, see issue #154; do not enable with a"
+      " backend that needs sane_exit() between scans, see issue #149)",
+      persistentsaneinit },
     { "job-timeout", "120", "timeout for idle jobs (seconds)", jobtimeout },
     { "purge-interval", "5", "how often job lists are purged (seconds)", purgeinterval },
     { "options-file",
@@ -213,6 +219,7 @@ Server::Server(int argc, char** argv)
   mWebinterface = (webinterface == "true");
   mResetoption = (resetoption == "true");
   mRandompaths = (randompaths == "true");
+  mPersistentSaneInit = (persistentsaneinit == "true");
   mCompatiblepath = (compatiblepath == "true");
   mDiscloseversion = (discloseversion == "true");
   mLocalonly = (localonly == "true");
@@ -318,6 +325,18 @@ Server::run()
   if (mNetworkhotplug)
     pNetworkNotifier = std::make_shared<NetworkNotifier>(*this, mReloadDelay);
 
+  // Optionally hold a single SANE initialization for the lifetime of the
+  // server. sane_exit() does not release every file descriptor a backend's
+  // libusb context owns (sane-backends issue 788, still open), so running
+  // sane_init()/sane_exit() once per reload leaks two descriptors per
+  // USB-capable backend. Off by default, because a narrow scope is what
+  // issue #149 needs: some backends, canon_dr among them, carry state across
+  // a SANE session and produce corrupt scans unless sane_exit() runs between
+  // them.
+  std::shared_ptr<sanecpp::init> pPersistentSaneInit;
+  if (mPersistentSaneInit)
+    pPersistentSaneInit = std::make_shared<sanecpp::init>();
+
   bool ok = false, done = false;
   do {
     if (unixSocket().empty()) {
@@ -341,61 +360,65 @@ Server::run()
     if (mRandompaths)
       pathPrefix += Uuid::Random().toString() + "/";
 
-    sanecpp::init saneinit; // init/deinit after every iteration of the do/while loop
+    { // limit saneinit scope to scanner initialization, unless the server
+      // holds one for its whole lifetime (--persistent-sane-init).
+      std::shared_ptr<sanecpp::init> pScopedSaneInit;
+      if (!mPersistentSaneInit)
+        pScopedSaneInit = std::make_shared<sanecpp::init>();
 
-    auto scanners = sanecpp::enumerate_devices(mLocalonly);
-    int scannerCount = 0;
-    for (const auto& s : scanners) {
-      std::clog << "found: " << s.name << " (" << s.vendor << " " << s.model
-                << ")" << std::endl;
-      if (matchIgnorelist(s)) {
-        std::clog << "ignoring " << s.name << std::endl;
-        continue;
-      }
-      auto pScanner = std::make_shared<Scanner>(s);
-      std::clog << "stable unique name: " << pScanner->stableUniqueName()
-                << std::endl;
-      std::clog << "uuid: " << pScanner->uuid() << std::endl;
-
-      chooseUniquePublishedName(pScanner.get());
-
-      if (!pScanner->initWithOptions(optionsfile)) {
-        std::clog << "error: " << pScanner->error() << std::endl;
-      }
-      else {
-        if (scannerCount++ == 0 && mCompatiblepath)
-            pScanner->setUri("/eSCL");
-        else
-            pScanner->setUri(pathPrefix + pScanner->uuid());
-        std::ostringstream url;
-        url << "http";
-        if (mAnnouncesecure)
-          url << "s";
-        url << "://" << mHostname << ":" << port() << mBasePath
-            << pScanner->uri();
-        if (mWebinterface)
-          pScanner->setAdminUrl(url.str());
-        if (!pScanner->iconFile().empty()) {
-          url << "/ScannerIcon";
-          pScanner->setIconUrl(url.str());
+      auto scanners = sanecpp::enumerate_devices(mLocalonly);
+      int scannerCount = 0;
+      for (const auto& s : scanners) {
+        std::clog << "found: " << s.name << " (" << s.vendor << " " << s.model
+                  << ")" << std::endl;
+        if (matchIgnorelist(s)) {
+          std::clog << "ignoring " << s.name << std::endl;
+          continue;
         }
+        auto pScanner = std::make_shared<Scanner>(s);
+        std::clog << "stable unique name: " << pScanner->stableUniqueName()
+                  << std::endl;
+        std::clog << "uuid: " << pScanner->uuid() << std::endl;
 
-        std::shared_ptr<MdnsPublisher::Service> pService;
-        if (mAnnounce && !pScanner->error()) {
-          pService = buildMdnsService(pScanner.get());
-          pService->setPort(port());
-          if (pService->announce()) {
-            std::clog << "published as '" << pService->name() << "'" << std::endl;
-              // may have changed due to collision
-            pScanner->setPublishedName(pService->name());
-          } else
-            pService.reset();
+        chooseUniquePublishedName(pScanner.get());
+
+        if (!pScanner->initWithOptions(optionsfile)) {
+          std::clog << "error: " << pScanner->error() << std::endl;
+        }
+        else {
+          if (scannerCount++ == 0 && mCompatiblepath)
+              pScanner->setUri("/eSCL");
+          else
+              pScanner->setUri(pathPrefix + pScanner->uuid());
+          std::ostringstream url;
+          url << "http";
+          if (mAnnouncesecure)
+            url << "s";
+          url << "://" << mHostname << ":" << port() << mBasePath
+              << pScanner->uri();
+          if (mWebinterface)
+            pScanner->setAdminUrl(url.str());
+          if (!pScanner->iconFile().empty()) {
+            url << "/ScannerIcon";
+            pScanner->setIconUrl(url.str());
           }
-          if ((!mAnnounce || pService) && !pScanner->error())
-            mScanners.push_back(ScannerEntry({ pScanner, pService }));
+
+          std::shared_ptr<MdnsPublisher::Service> pService;
+          if (mAnnounce && !pScanner->error()) {
+            pService = buildMdnsService(pScanner.get());
+            pService->setPort(port());
+            if (pService->announce()) {
+              std::clog << "published as '" << pService->name() << "'" << std::endl;
+                // may have changed due to collision
+              pScanner->setPublishedName(pService->name());
+            } else
+              pService.reset();
+            }
+            if ((!mAnnounce || pService) && !pScanner->error())
+              mScanners.push_back(ScannerEntry({ pScanner, pService }));
+        }
       }
     }
-
     ::clock_gettime(CLOCK_MONOTONIC, &t);
     float t1 = 1.0 * t.tv_sec + 1e-9 * t.tv_nsec;
     std::clog << "end time is " << t1 << std::endl;

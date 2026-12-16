@@ -118,6 +118,15 @@ override_dh_auto_test:
 	    echo "upstream now has --listen-address: revisit the deployment" >&2; \
 	    exit 1; \
 	fi
+	# The option this tree adds on top of upstream is actually in the binary.
+	# Without this the vendored change could be lost in a future re-vendor -
+	# the tree is upstream master plus one commit, and "plus one commit" is
+	# the kind of thing a careless merge drops silently - and the package
+	# would still build, install and run, just without the thing it exists
+	# to carry. See debian/orig-source.sh.
+	grep -q -- "--persistent-sane-init=" debian/help.out \
+	    || { echo "the persistent-sane-init option is missing: the vendored" \
+	         "tree no longer carries the proposed change" >&2; exit 1; }
 	rm -f debian/help.out
 	# A manual page, generated from the shipped binary so it cannot drift from
 	# the installed version. Upstream ships none. help2man cannot be used: see

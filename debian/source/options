@@ -1,0 +1,15 @@
+# This repository's own infrastructure is not a change to upstream's source.
+#
+# Since 2026-12-16 the tree is a vendored upstream snapshot (see
+# debian/orig-source.sh), so dpkg-source compares it against an orig tarball
+# made from the same git ref. Everything below sits beside that source rather
+# than modifying it: forge workflows, linter configuration, and a .gitignore
+# that keeps the Debian build's own output out of the repository. Without
+# these the build fails with "unrepresented changes" and the only ways out are
+# worse - carry a patch that exists to add a .gitignore, or let upstream's
+# Qt-oriented ignore list replace one that ignores what debian/rules generates.
+#
+# .gitignore is the only one upstream also ships, which is why it needs naming
+# at all; the rest are absent from the tarball and would otherwise be reported
+# as new files.
+extend-diff-ignore = "^(\.gitignore|\.forgejo/|\.pre-commit-config\.yaml|\.yamllint|trivy\.yaml)"

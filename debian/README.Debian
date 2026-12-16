@@ -53,6 +53,53 @@ false.
 
  -- Robert August Vincent II <pillarsdotnet@gmail.com>  Sun, 29 Nov 2026 10:30:00 -0500
 
+Reloading leaks file descriptors, and --persistent-sane-init bounds it
+----------------------------------------------------------------------
+
+`airsaned` re-enumerates on every hotplug event by reloading, and each reload
+runs `sane_exit()` and `sane_init()` again. `sane_exit()` does not release
+every descriptor a backend's `libusb` context owns, so each cycle strands an
+`eventfd` and a `timerfd` per USB-capable backend. That is `sane-backends`
+issue 788, which is still open - upstream AirSane's reply on issue 154 calls
+it closed as fixed, and the GitLab API disagrees.
+
+Measured as a controlled 2x2 on this workstation, 92 backends, 10 reloads a
+case. The first pass at this reported a residual leak with the option on, and
+that was two different leaks added together; isolating the announce and web
+machinery separates them:
+
+                                    mdns+web off    mdns+web on
+    --persistent-sane-init=false      +17.2/reload    +17.2/reload
+    --persistent-sane-init=true        +0.1/reload     +1.6/reload
+
+and on the host that actually has a scanner - 77 backends, announce off -
++22.2 a reload with the option off against +0 with it on.
+
+So the option closes this leak. It does not fix issue 788: `sane_exit()` still
+strands those descriptors, the option just stops calling it in a loop, which is
+what made the bug cost anything. At `systemd`'s default soft limit of 1024, the
+default setting exhausts a 77-backend host in roughly 40 reloads; with the
+option on it does not exhaust.
+
+There is a **second, much smaller leak** of about 1.5 descriptors a reload in
+the announce and web-interface path, and it only becomes visible once the large
+one is gone - with the option off, the two rows above are identical to the
+tenth of a descriptor. That one is not issue 788 and nothing here addresses
+it.
+
+**It is off by default and should stay off where a backend needs
+`sane_exit()` between scans.** AirSane issue 149 is that case: a Canon
+DR-2010C produced banded, discoloured scans on every scan after the first
+unless the SANE session was torn down in between, which is why upstream moved
+the initialisation into a narrow scope and why this is an option rather than
+the hoist originally proposed. A host whose scanners are unaffected - an
+Epson ET-2980 was verified across 40 reloads, enumerated each time, with
+descriptors flat - can turn it on.
+
+The practical mitigation remains fewer backends: `/etc/sane.d/dll.conf` with
+only the backends a host actually needs leaks proportionally less, because the
+leak is per USB-capable backend and not per reload.
+
 HPLIP will make it hang on stop, and leak
 -----------------------------------------
 
