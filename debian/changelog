@@ -1,3 +1,22 @@
+airsane (0.4.16+git20261216212842.55acd38-1) unstable; urgency=medium
+
+  * Take the source from upstream master, now that the change this
+    package carried as a fork is in it. SimulPiscator/AirSane#155 was
+    squash-merged on 2026-12-16 as 55acd38, whose single parent is the
+    ac02199 this tree was already built on, so what is packaged is
+    upstream's own tree rather than a fork of it, and the option is no
+    longer something only this repository can give you.
+  * Repoint .forgejo/upstream.conf at SimulPiscator/AirSane. The fork it
+    named has been deleted now that the pull request has landed, and
+    nothing in CI reads that file - the tree is vendored, so the build
+    never fetches - which is exactly why a dead URL there would have sat
+    unnoticed until somebody tried to reproduce the tarball.
+  * No change to the built program. README.md is the only file that
+    differs from the previous snapshot, having gained the
+    troubleshooting section written for the pull request.
+
+ -- Robert August Vincent II (Bob) <pillarsdotnet@gmail.com>  Wed, 16 Dec 2026 21:01:53 -0500
+
 airsane (0.4.16+git20261216134942.63a309e-1) unstable; urgency=medium
 
   * Build from upstream git rather than from a release tarball and a patch.
